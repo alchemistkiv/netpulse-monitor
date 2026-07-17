@@ -55,7 +55,7 @@ async function refresh(all = true) {
     const result = await Promise.all(jobs);
     state.status = result[0];
     if (all) [state.timeline, state.incidents, state.stats.h24, state.stats.h168, state.stats.h720] = result.slice(1);
-    render();
+    render(all);
   } catch (error) {
     showToast(`Dashboard data could not be loaded: ${error.message}`);
   } finally {
@@ -63,7 +63,14 @@ async function refresh(all = true) {
   }
 }
 
-function render() { renderStatus(); renderStats(); renderTimeline(); renderIncidents(); renderCauses(); }
+function render(all = true) {
+  renderStatus();
+  if (!all) return;
+  renderStats();
+  renderTimeline();
+  renderIncidents();
+  renderCauses();
+}
 
 function renderStatus() {
   const snapshot = state.status;
