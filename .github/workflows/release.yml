@@ -1,0 +1,57 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+      - name: Restore and test
+        run: |
+          dotnet restore NetPulseMonitor.sln
+          dotnet test NetPulseMonitor.sln -c Release --no-restore
+      - name: Publish self-contained Windows package
+        shell: pwsh
+        run: |
+          $isTag = '${{ github.ref_type }}' -eq 'tag'
+          $version = if ($isTag) { '${{ github.ref_name }}'.TrimStart('v') } else { '0.0.0-ci' }
+          $fileVersion = if ($isTag) { $version } else { '0.0.0.0' }
+          $package = Join-Path $PWD 'staging\NetPulse-Monitor'
+          dotnet publish src/NetPulseMonitor/NetPulseMonitor.csproj `
+            -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:Version=$version -p:FileVersion=$fileVersion `
+            -p:AssemblyVersion=$fileVersion -p:InformationalVersion="$version+${{ github.sha }}" `
+            -o $package
+          Copy-Item scripts\* $package -Recurse -Force
+          Copy-Item README.md,LICENSE,SECURITY.md $package -Force
+          Compress-Archive -Path "$package\*" -DestinationPath 'staging\NetPulse-Monitor-win-x64.zip' -Force
+          (Get-FileHash 'staging\NetPulse-Monitor-win-x64.zip' -Algorithm SHA256).Hash + '  NetPulse-Monitor-win-x64.zip' |
+            Set-Content 'staging\NetPulse-Monitor-win-x64.zip.sha256'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NetPulse-Monitor-win-x64
+          path: |
+            staging/NetPulse-Monitor-win-x64.zip
+            staging/NetPulse-Monitor-win-x64.zip.sha256
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh release create "${{ github.ref_name }}" `
+            staging/NetPulse-Monitor-win-x64.zip `
+            staging/NetPulse-Monitor-win-x64.zip.sha256 `
+            --title "NetPulse Monitor ${{ github.ref_name }}" `
+            --generate-notes

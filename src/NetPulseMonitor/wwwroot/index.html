@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="NetPulse Monitor is a lightweight Windows internet outage monitor, uptime tracker, and local network diagnostics dashboard.">
+  <meta name="keywords" content="internet outage monitor, Windows uptime tracker, network diagnostics, ISP monitoring, DNS monitor, gateway monitor">
+  <title>NetPulse Monitor — Internet Outage &amp; Uptime Tracker</title>
+  <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/responsive-fix.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="NetPulse Monitor home">
+        <span class="brand-mark"><i></i><i></i><i></i></span>
+        <span><strong>NetPulse</strong><small>MONITOR</small></span>
+      </a>
+      <div class="top-actions">
+        <span class="monitor-pill" id="monitorPill"><b></b><span id="monitorLabel">Starting monitor</span></span>
+        <button class="icon-btn" id="refreshButton" title="Refresh" aria-label="Refresh dashboard">↻</button>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero status-unknown" id="hero">
+        <div class="hero-copy">
+          <div class="eyebrow"><span class="live-dot"></span><span id="lastCheck">Waiting for the first check</span></div>
+          <h1 id="statusTitle">Measuring connection</h1>
+          <p id="statusExplanation">Checking the local adapter, gateway, public route, DNS, and web access independently.</p>
+          <div class="reason-chip" id="reasonChip">BUILDING DIAGNOSIS</div>
+        </div>
+        <div class="latency-orb" aria-label="Current public internet latency">
+          <div class="orb-ring"></div>
+          <div><strong id="liveLatency">—</strong><span>ms</span><small>INTERNET</small></div>
+        </div>
+      </section>
+
+      <section class="metrics-grid" aria-label="Connection summary">
+        <article class="metric-card"><span class="metric-label">LAST 24 HOURS</span><strong id="uptime24">—</strong><small id="downtime24">Collecting data</small></article>
+        <article class="metric-card"><span class="metric-label">LAST 7 DAYS</span><strong id="uptime7">—</strong><small id="incidents7">Collecting data</small></article>
+        <article class="metric-card"><span class="metric-label">LAST 30 DAYS</span><strong id="uptime30">—</strong><small id="incidents30">Collecting data</small></article>
+        <article class="metric-card"><span class="metric-label">AVERAGE LATENCY</span><strong id="avgLatency">—</strong><small id="p95Latency">P95 —</small></article>
+      </section>
+
+      <section class="content-grid">
+        <article class="panel timeline-panel">
+          <div class="panel-head">
+            <div><span class="kicker">LIVE HISTORY</span><h2>Last 24 hours</h2></div>
+            <div class="legend"><span><i class="line latency"></i> Latency</span><span><i class="block outage"></i> Outage</span></div>
+          </div>
+          <div class="chart-wrap"><canvas id="timelineChart" height="270"></canvas><div class="chart-empty" id="chartEmpty">Collecting data for the chart…</div></div>
+        </article>
+
+        <aside class="panel evidence-panel">
+          <div class="panel-head"><div><span class="kicker">EVIDENCE</span><h2>What is working now?</h2></div></div>
+          <div class="check-list">
+            <div class="check" id="checkInterface"><span class="check-icon">•</span><div><b>PC → Network</b><small id="interfaceDetail">Checking</small></div></div>
+            <div class="check" id="checkGateway"><span class="check-icon">•</span><div><b>PC → Gateway</b><small id="gatewayDetail">Checking</small></div><em id="gatewayLatency">—</em></div>
+            <div class="check" id="checkInternet"><span class="check-icon">•</span><div><b>Gateway → Internet</b><small>Public IP probe</small></div><em id="publicLatency">—</em></div>
+            <div class="check" id="checkDns"><span class="check-icon">•</span><div><b>DNS resolution</b><small>Direct configured-DNS query</small></div><em id="dnsLatency">—</em></div>
+            <div class="check" id="checkHttp"><span class="check-icon">•</span><div><b>Web access</b><small>Tiny captive-portal-aware check</small></div><em id="httpLatency">—</em></div>
+          </div>
+          <p class="evidence-note">No speed tests or large downloads. NetPulse sends only a few tiny checks every 3 seconds, or every second during a problem. A single failed cycle is retained as a brief outage.</p>
+        </aside>
+      </section>
+
+      <section class="content-grid lower-grid">
+        <article class="panel incidents-panel">
+          <div class="panel-head">
+            <div><span class="kicker">DURABLE HISTORY</span><h2>Outage incidents</h2></div>
+            <a class="button" href="/api/export.csv">Download CSV ↓</a>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>STARTED</th><th>DURATION</th><th>LIKELY CAUSE</th><th>EVIDENCE</th></tr></thead>
+              <tbody id="incidentRows"><tr><td colspan="4" class="empty-row">No recorded outages yet.</td></tr></tbody>
+            </table>
+          </div>
+        </article>
+
+        <aside class="panel cause-panel">
+          <div class="panel-head"><div><span class="kicker">BREAKDOWN</span><h2>Where does it fail?</h2></div></div>
+          <div id="causeBars" class="cause-bars"><p class="muted">Failure-domain distribution will appear after the first incident.</p></div>
+        </aside>
+      </section>
+
+      <section class="storage-strip">
+        <div><span class="storage-icon">▣</span><div><b>Your history is durable</b><small>Incidents are never automatically deleted. Healthy high-frequency samples are retained for 90 days.</small></div></div>
+        <code id="dataPath">%LOCALAPPDATA%\NetPulseMonitor</code>
+      </section>
+    </main>
+
+    <footer><span>NetPulse Monitor <b>v1.0.0</b></span><span id="monitorSince">Starting monitor</span><span>Private and local · 127.0.0.1</span></footer>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+  <script src="/app.js" defer></script>
+  <script src="/stats-fix.js" defer></script>
+  <script src="/health-fix.js" defer></script>
+</body>
+</html>

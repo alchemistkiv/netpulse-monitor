@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>NetPulse-Monitor</AssemblyName>
+    <Product>NetPulse Monitor</Product>
+    <Authors>alchemistkiv</Authors>
+    <Description>Lightweight Windows internet outage monitor, uptime tracker, and network diagnostics dashboard.</Description>
+    <RepositoryUrl>https://github.com/alchemistkiv/netpulse-monitor</RepositoryUrl>
+    <PackageTags>internet-monitor;outage-monitor;uptime;network-diagnostics;windows</PackageTags>
+    <Version>1.0.0</Version>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.7" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Update="wwwroot\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
