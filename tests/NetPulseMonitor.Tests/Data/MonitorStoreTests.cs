@@ -1,5 +1,6 @@
 using NetPulseMonitor.Data;
 using NetPulseMonitor.Monitoring;
+using Microsoft.Data.Sqlite;
 
 namespace NetPulseMonitor.Tests.Data;
 
@@ -69,12 +70,55 @@ public sealed class MonitorStoreTests : IAsyncLifetime
         Assert.Equal("Ethernet", evidence[0].InterfaceType);
         Assert.Equal("failure", evidence[0].Phase);
 
+        var evidenceCsv = await store.ExportIncidentEvidenceCsvAsync(id);
+        Assert.Contains("PacketLossPercent", evidenceCsv);
+        Assert.Contains("raw probe detail", evidenceCsv);
+
         await store.CloseIncidentAsync(id, failed.Timestamp.AddMinutes(2));
         Assert.Null(await store.GetOpenIncidentAsync());
 
         var rows = await store.GetIncidentsAsync(10);
         Assert.Single(rows);
         Assert.NotNull(rows[0].EndedAt);
+    }
+
+    [Fact]
+    public async Task Existing_pre_quality_database_is_migrated_without_losing_rows()
+    {
+        var connectionString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
+        await using (var connection = new SqliteConnection(connectionString))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                CREATE TABLE samples (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp TEXT NOT NULL, is_online INTEGER NOT NULL,
+                    reason INTEGER NOT NULL, gateway_latency_ms REAL, public_latency_ms REAL, dns_latency_ms REAL,
+                    http_latency_ms REAL, interface_name TEXT, local_address TEXT, gateway_address TEXT,
+                    public_ip TEXT, detail TEXT);
+                CREATE TABLE incidents (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, started_at TEXT NOT NULL, ended_at TEXT,
+                    reason INTEGER NOT NULL, title TEXT NOT NULL, explanation TEXT NOT NULL, confidence TEXT NOT NULL,
+                    failed_checks INTEGER NOT NULL DEFAULT 1, worst_public_latency_ms REAL, interface_name TEXT,
+                    gateway_address TEXT, detail TEXT);
+                INSERT INTO samples(timestamp, is_online, reason, interface_name)
+                    VALUES('2026-07-18T00:00:00.0000000Z', 1, 0, 'Existing Ethernet');
+                """;
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var store = new MonitorStore(DbPath);
+        await store.InitializeAsync();
+        var probe = Probe(packetLossPercent: 25, jitterMs: 55);
+        var diagnosis = DiagnosisEngine.Diagnose(probe);
+        await store.AddSampleAsync(probe, diagnosis);
+        var incidentId = await store.OpenIncidentAsync(probe, diagnosis);
+        await store.AddIncidentEvidenceAsync(incidentId, probe, diagnosis, "failure");
+
+        var recent = await store.GetRecentSamplesAsync(10);
+        Assert.Contains(recent, sample => sample.InterfaceName == "Existing Ethernet");
+        Assert.Equal(25, recent[^1].PacketLossPercent);
+        Assert.Single(await store.GetIncidentEvidenceAsync(incidentId));
     }
 
     private static ProbeSnapshot Probe(bool gateway = true, bool publicIp = true,

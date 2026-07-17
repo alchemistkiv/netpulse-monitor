@@ -14,7 +14,7 @@
 
 ![NetPulse Monitor internet outage and uptime dashboard](https://raw.githubusercontent.com/alchemistkiv/netpulse-monitor/main/docs/assets/dashboard.png)
 
-NetPulse Monitor runs quietly in the background and records when your internet connection drops. Its local dashboard separates **PC/Wi-Fi problems**, **router or gateway failures**, **ISP/upstream outages**, **DNS failures**, and **web-access or captive-portal issues** so you have useful evidence instead of a generic “offline” message.
+NetPulse Monitor runs quietly in the background and records when your internet connection drops or becomes unstable. Its local dashboard separates **PC/Wi-Fi problems**, **router or gateway failures**, **ISP/upstream outages**, **DNS failures**, **web-access or captive-portal issues**, and **packet-loss or jitter spikes** so you have useful evidence instead of a generic “offline” message.
 
 It is designed for people who game, stream, work remotely, host services, or need a durable internet reliability report without running bandwidth-heavy speed tests.
 
@@ -26,6 +26,8 @@ It is designed for people who game, stream, work remotely, host services, or nee
 - **Failure-domain diagnosis** — distinguishes the local adapter, default gateway/router, ISP or upstream route, DNS, and web access.
 - **Low-overhead monitoring** — no speed tests, large downloads, or continuous traceroutes. Only a few tiny checks every 3 seconds; every second during a problem.
 - **Micro-outage capture** — a single failed cycle is retained as a brief incident, so short gaming and voice-chat disconnects do not disappear from history.
+- **Packet-loss and jitter detection** — four tiny, staggered ICMP samples measure real-time connection quality without a speed test or packet flood.
+- **Complete incident evidence** — every failure and recovery cycle stores adapter, gateway, public route, DNS, web, latency, packet loss, jitter, diagnosis, endpoints, and raw probe detail indefinitely.
 - **Direct DNS monitoring** — queries the configured DNS server directly instead of trusting only the Windows DNS cache.
 - **Captive-portal detection** — validates expected status codes and content with redirects disabled.
 - **Route-aware adapter selection** — follows the adapter Windows actually uses for the public route, even when multiple network interfaces exist.
@@ -87,11 +89,13 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Uninstall.ps1 -DeleteD
 |---|---|---|
 | Active adapter and local IPv4 address | Confirms Ethernet or Wi-Fi is connected | PC, adapter, cable, Wi-Fi |
 | Default gateway ICMP | Confirms the router/gateway is reachable | Router, modem, LAN, Wi-Fi |
-| Public IP ICMP | Tests the route beyond the local gateway | ISP, modem WAN, upstream network |
+| Four-sample public IP ICMP burst | Measures route reachability, packet loss, latency, and jitter beyond the gateway | Connection quality, ISP, modem WAN, upstream network |
 | Direct DNS query | Tests the DNS server configured on the active adapter | DNS server, router DNS forwarding |
 | Validated HTTP connectivity check | Confirms usable web access and detects redirects/captive portals | Captive portal, firewall, filtering, upstream web route |
 
 Checks run concurrently with short timeouts. A successful DNS and HTTP result takes priority over a missing ping response because many routers and public endpoints intentionally block ICMP.
+
+The quality burst opens a dedicated incident when at least one of four replies is lost (25% packet loss) or measured jitter reaches 50 ms. If every public ICMP reply is blocked while DNS and web checks still succeed, quality is shown as unavailable instead of creating a false outage.
 
 ## How diagnosis works
 
@@ -102,6 +106,7 @@ Checks run concurrently with short timeouts. A successful DNS and HTTP result ta
 | **ISP or upstream network** | The gateway responds, but the public internet probe does not |
 | **DNS resolution** | The public route works by IP, but the configured DNS server cannot resolve names |
 | **Web access or captive portal** | IP and DNS work, but validated HTTP checks fail or return unexpected content |
+| **Packet loss or jitter** | DNS and web access still work, but the quality burst measures at least 25% loss or 50 ms jitter |
 
 The classification is evidence-based, not a legal determination of ISP responsibility. NetPulse cannot read DOCSIS signal levels, fiber ONT alarms, router event logs, or ISP infrastructure logs without device-specific access.
 
@@ -111,11 +116,13 @@ The dashboard includes:
 
 - Current status and likely failure domain
 - Live gateway, public-route, DNS, and HTTP latency
+- Live packet loss and jitter
 - 24-hour latency/outage timeline
 - 24-hour, 7-day, and 30-day observed uptime
 - Average and P95 public-route latency
-- Complete incident history and cause breakdown
-- CSV export and the exact local data path
+- Complete incident history, quality filter, and cause breakdown
+- Expandable failure-to-recovery snapshots for every newly recorded incident
+- Summary CSV plus per-incident complete evidence CSV exports and the exact local data path
 - A stale-monitor warning when background checks stop updating
 
 Runtime data is stored under:
@@ -126,13 +133,13 @@ Runtime data is stored under:
 └── service-errors.log
 ```
 
-Healthy high-frequency samples are retained for 90 days. Confirmed incidents are not automatically deleted. The application directory can be replaced or upgraded without removing the database.
+Healthy high-frequency samples are retained for 90 days. Confirmed incidents and their full evidence snapshots are not automatically deleted. The application directory can be replaced or upgraded without removing the database.
 
 ## Resource and privacy model
 
 NetPulse is intended to coexist with gaming and streaming:
 
-- One gateway ping and one public-route ping per monitoring cycle
+- One gateway ping and four staggered, 32-byte public-route quality pings per monitoring cycle
 - One small DNS query to the configured resolver
 - One tiny HTTP connectivity request, with a fallback only when needed
 - Three-second normal interval; one-second degraded interval
@@ -181,13 +188,13 @@ dotnet publish src/NetPulseMonitor/NetPulseMonitor.csproj `
 ```text
 Background monitor
   ├─ route-aware adapter discovery
-  ├─ gateway/public ICMP probes
+  ├─ gateway ICMP and public packet-loss/jitter burst
   ├─ direct configured-DNS query
   └─ validated HTTP connectivity checks
           ↓
 Diagnosis + confirmation state machine
           ↓
-SQLite WAL history and incidents
+SQLite WAL history, incidents, and append-only evidence snapshots
           ↓
 Loopback-only ASP.NET Core API
           ↓

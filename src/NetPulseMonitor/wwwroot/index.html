@@ -60,10 +60,11 @@
             <div class="check" id="checkInterface"><span class="check-icon">•</span><div><b>PC → Network</b><small id="interfaceDetail">Checking</small></div></div>
             <div class="check" id="checkGateway"><span class="check-icon">•</span><div><b>PC → Gateway</b><small id="gatewayDetail">Checking</small></div><em id="gatewayLatency">—</em></div>
             <div class="check" id="checkInternet"><span class="check-icon">•</span><div><b>Gateway → Internet</b><small>Public IP probe</small></div><em id="publicLatency">—</em></div>
+            <div class="check" id="checkQuality"><span class="check-icon">•</span><div><b>Packet loss &amp; jitter</b><small id="qualityDetail">Four tiny ICMP samples</small></div><em id="qualityValue">—</em></div>
             <div class="check" id="checkDns"><span class="check-icon">•</span><div><b>DNS resolution</b><small>Direct configured-DNS query</small></div><em id="dnsLatency">—</em></div>
             <div class="check" id="checkHttp"><span class="check-icon">•</span><div><b>Web access</b><small>Tiny captive-portal-aware check</small></div><em id="httpLatency">—</em></div>
           </div>
-          <p class="evidence-note">No speed tests or large downloads. NetPulse sends only a few tiny checks every 3 seconds, or every second during a problem. A single failed cycle is retained as a brief outage.</p>
+          <p class="evidence-note">No speed tests or large downloads. NetPulse adds four tiny, staggered ICMP samples to each cycle to measure packet loss and jitter. Checks run every 3 seconds, or every second during a problem.</p>
         </aside>
       </section>
 
@@ -80,6 +81,7 @@
             <button class="incident-filter" data-reason="IspOrUpstream" aria-pressed="false">ISP <span>0</span></button>
             <button class="incident-filter" data-reason="Dns" aria-pressed="false">DNS <span>0</span></button>
             <button class="incident-filter" data-reason="WebAccess" aria-pressed="false">Web <span>0</span></button>
+            <button class="incident-filter" data-reason="ConnectionQuality" aria-pressed="false">Quality <span>0</span></button>
           </div>
           <div class="table-wrap">
             <table>
@@ -96,12 +98,12 @@
       </section>
 
       <section class="storage-strip">
-        <div><span class="storage-icon">▣</span><div><b>Your history is durable</b><small>Incidents are never automatically deleted. Healthy high-frequency samples are retained for 90 days.</small></div></div>
+        <div><span class="storage-icon">▣</span><div><b>Your history is durable</b><small>Incidents and their complete failure-to-recovery evidence are never deleted. Healthy background samples are retained for 90 days.</small></div></div>
         <code id="dataPath">%LOCALAPPDATA%\NetPulseMonitor</code>
       </section>
     </main>
 
-    <footer><span>NetPulse Monitor <b>v1.0.1</b></span><span id="monitorSince">Starting monitor</span><span>Private and local · 127.0.0.1</span></footer>
+    <footer><span>NetPulse Monitor <b>v1.1.0</b></span><span id="monitorSince">Starting monitor</span><span>Private and local · 127.0.0.1</span></footer>
   </div>
   <div class="toast" id="toast" role="status"></div>
   <script src="/app.js" defer></script>

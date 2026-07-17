@@ -304,14 +304,18 @@ public sealed class MonitorStore
     {
         await using var connection = await OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
-        command.CommandText = """
+        command.CommandText = limit > 0 ? """
             SELECT * FROM incident_evidence
             WHERE incident_id=$incidentId
             ORDER BY timestamp, id
             LIMIT $limit;
+            """ : """
+            SELECT * FROM incident_evidence
+            WHERE incident_id=$incidentId
+            ORDER BY timestamp, id;
             """;
         Add(command, "$incidentId", incidentId);
-        Add(command, "$limit", Math.Clamp(limit, 1, 25000));
+        if (limit > 0) Add(command, "$limit", Math.Clamp(limit, 1, 25000));
         var rows = new List<IncidentEvidence>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken)) rows.Add(ReadIncidentEvidence(reader));
@@ -446,7 +450,7 @@ public sealed class MonitorStore
     public async Task<string?> ExportIncidentEvidenceCsvAsync(long incidentId, CancellationToken cancellationToken = default)
     {
         if (!await IncidentExistsAsync(incidentId, cancellationToken)) return null;
-        var rows = await GetIncidentEvidenceAsync(incidentId, 25000, cancellationToken);
+        var rows = await GetIncidentEvidenceAsync(incidentId, 0, cancellationToken);
         var csv = new StringBuilder("Timestamp,Phase,IsOnline,Reason,Title,Explanation,Confidence,InterfaceUp,InterfaceName,InterfaceType,LocalAddress,GatewayAddress,GatewayReachable,GatewayLatencyMs,PublicIpReachable,PublicLatencyMs,PacketLossPercent,JitterMs,DnsReachable,DnsLatencyMs,HttpReachable,HttpLatencyMs,PublicIp,Detail\r\n");
         foreach (var row in rows)
         {
