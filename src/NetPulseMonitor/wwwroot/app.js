@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-const state = { status: null, timeline: [], incidents: [], stats: {}, loading: false };
+const state = { status: null, timeline: [], incidents: [], incidentFilter: 'All', stats: {}, loading: false };
 const reasonNames = {
   Healthy: 'Connected',
   LocalAdapter: 'PC or local adapter',
@@ -112,18 +112,39 @@ function renderStats() {
 
 function renderIncidents() {
   const body = $('incidentRows');
-  if (!state.incidents.length) {
+  renderIncidentFilters();
+  const incidents = state.incidentFilter === 'All'
+    ? state.incidents
+    : state.incidents.filter(incident => incident.reason === state.incidentFilter);
+  if (!incidents.length) {
+    const scope = state.incidentFilter === 'All' ? '' : `${reasonNames[state.incidentFilter] ?? state.incidentFilter} `;
     body.innerHTML = '<tr><td colspan="4" class="empty-row">No recorded outages yet. Monitoring is active.</td></tr>';
+    if (scope) body.innerHTML = `<tr><td colspan="4" class="empty-row">No ${escapeHtml(scope)}incidents recorded.</td></tr>`;
     return;
   }
-  body.innerHTML = state.incidents.map(incident => {
+  body.innerHTML = incidents.map(incident => {
     const end = incident.endedAt ? new Date(incident.endedAt) : new Date();
     const seconds = (end - new Date(incident.startedAt)) / 1000;
+    const isBrief = incident.endedAt && (seconds < 10 || incident.failedChecks === 1);
+    const stateBadge = incident.endedAt
+      ? (isBrief ? '<span class="incident-state brief">BRIEF OUTAGE</span>Recovered' : 'Recovered')
+      : '<span class="incident-state ongoing">ONGOING</span>';
     const cssClass = incident.reason === 'IspOrUpstream' ? 'isp' : incident.reason === 'LocalAdapter' ? 'local' : '';
-    return `<tr><td>${dateFmt.format(new Date(incident.startedAt))}<small>${incident.endedAt ? 'Recovered' : 'ONGOING'}</small></td>` +
+    return `<tr><td>${dateFmt.format(new Date(incident.startedAt))}<small>${stateBadge}</small></td>` +
       `<td>${duration(seconds)}</td><td><span class="reason-badge ${cssClass}">${escapeHtml(reasonNames[incident.reason] ?? incident.reason)}</span></td>` +
       `<td>${escapeHtml(incident.title)}<small>${escapeHtml(incident.confidence)} confidence · ${incident.failedChecks} checks</small></td></tr>`;
   }).join('');
+}
+
+function renderIncidentFilters() {
+  const counts = { All: state.incidents.length };
+  for (const incident of state.incidents) counts[incident.reason] = (counts[incident.reason] || 0) + 1;
+  document.querySelectorAll('.incident-filter').forEach(button => {
+    const reason = button.dataset.reason;
+    button.classList.toggle('active', reason === state.incidentFilter);
+    button.setAttribute('aria-pressed', reason === state.incidentFilter ? 'true' : 'false');
+    button.querySelector('span').textContent = counts[reason] || 0;
+  });
 }
 
 function renderCauses() {
@@ -208,6 +229,12 @@ function showToast(message) {
 }
 
 $('refreshButton').addEventListener('click', () => refresh(true));
+document.querySelectorAll('.incident-filter').forEach(button => {
+  button.addEventListener('click', () => {
+    state.incidentFilter = button.dataset.reason;
+    renderIncidents();
+  });
+});
 window.addEventListener('resize', renderTimeline);
 refresh(true);
 setInterval(() => refresh(false), 3000);
