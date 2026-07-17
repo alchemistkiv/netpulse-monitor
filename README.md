@@ -21,6 +21,7 @@ It is designed for people who game, stream, work remotely, host services, or nee
 ## Why NetPulse Monitor?
 
 - **Automatic outage history** — records confirmed incidents with start time, recovery time, duration, likely cause, confidence, and supporting evidence.
+- **Filterable incident history** — instantly filter local, gateway, ISP, DNS, and web failures with per-cause counters and clear brief-outage labels.
 - **Connection uptime tracking** — shows observed uptime for the last 24 hours, 7 days, and 30 days.
 - **Failure-domain diagnosis** — distinguishes the local adapter, default gateway/router, ISP or upstream route, DNS, and web access.
 - **Low-overhead monitoring** — no speed tests, large downloads, or continuous traceroutes. Only a few tiny checks every 3 seconds; every second during a problem.

@@ -2,6 +2,18 @@
 
 All notable changes to NetPulse Monitor are documented here.
 
+## [1.0.1] - 2026-07-18
+
+### Added
+
+- Incident filters for local adapter, gateway, ISP/upstream, DNS, and web/captive-portal failures
+- Per-cause incident counters in the outage history
+- Clear `BRIEF OUTAGE` labels for single-cycle and sub-10-second disconnects
+
+### Changed
+
+- Improved visibility of short DNS and gaming/voice-chat disruptions in the incident table
+
 ## [1.0.0] - 2026-07-18
 
 ### Added

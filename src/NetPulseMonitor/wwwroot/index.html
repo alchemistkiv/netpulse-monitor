@@ -9,6 +9,7 @@
   <title>NetPulse Monitor — Internet Outage &amp; Uptime Tracker</title>
   <link rel="stylesheet" href="/app.css">
   <link rel="stylesheet" href="/responsive-fix.css">
+  <link rel="stylesheet" href="/incident-filters.css">
 </head>
 <body>
   <div class="shell">
@@ -72,6 +73,14 @@
             <div><span class="kicker">DURABLE HISTORY</span><h2>Outage incidents</h2></div>
             <a class="button" href="/api/export.csv">Download CSV ↓</a>
           </div>
+          <div class="incident-filters" id="incidentFilters" aria-label="Filter outage incidents by likely cause">
+            <button class="incident-filter active" data-reason="All" aria-pressed="true">All <span>0</span></button>
+            <button class="incident-filter" data-reason="LocalAdapter" aria-pressed="false">Local <span>0</span></button>
+            <button class="incident-filter" data-reason="Gateway" aria-pressed="false">Gateway <span>0</span></button>
+            <button class="incident-filter" data-reason="IspOrUpstream" aria-pressed="false">ISP <span>0</span></button>
+            <button class="incident-filter" data-reason="Dns" aria-pressed="false">DNS <span>0</span></button>
+            <button class="incident-filter" data-reason="WebAccess" aria-pressed="false">Web <span>0</span></button>
+          </div>
           <div class="table-wrap">
             <table>
               <thead><tr><th>STARTED</th><th>DURATION</th><th>LIKELY CAUSE</th><th>EVIDENCE</th></tr></thead>
@@ -92,7 +101,7 @@
       </section>
     </main>
 
-    <footer><span>NetPulse Monitor <b>v1.0.0</b></span><span id="monitorSince">Starting monitor</span><span>Private and local · 127.0.0.1</span></footer>
+    <footer><span>NetPulse Monitor <b>v1.0.1</b></span><span id="monitorSince">Starting monitor</span><span>Private and local · 127.0.0.1</span></footer>
   </div>
   <div class="toast" id="toast" role="status"></div>
   <script src="/app.js" defer></script>
