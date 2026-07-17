@@ -18,6 +18,7 @@ All notable changes to NetPulse Monitor are documented here.
 - Existing databases migrate in place without deleting outage history
 - Public-route latency now uses the average of successful quality-burst replies
 - Complete incident evidence is retained indefinitely, independently of 90-day healthy-sample pruning
+- Sample, incident summary, and evidence writes are committed atomically per monitoring cycle
 - Nearby quality fluctuations remain grouped until three clean cycles, while every individual snapshot stays recorded
 
 ## [1.0.1] - 2026-07-18

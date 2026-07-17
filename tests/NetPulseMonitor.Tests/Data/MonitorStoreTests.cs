@@ -121,6 +121,57 @@ public sealed class MonitorStoreTests : IAsyncLifetime
         Assert.Single(await store.GetIncidentEvidenceAsync(incidentId));
     }
 
+    [Fact]
+    public async Task Evidence_insert_failure_rolls_back_the_entire_failure_cycle()
+    {
+        var store = new MonitorStore(DbPath);
+        await store.InitializeAsync();
+        await CreateFailingEvidenceTriggerAsync();
+        var failed = Probe(publicIp: false, packetLossPercent: 50, jitterMs: 60);
+        var diagnosis = DiagnosisEngine.Diagnose(failed);
+
+        await Assert.ThrowsAsync<SqliteException>(() =>
+            store.RecordFailureCycleAsync(failed, failed, diagnosis, null, 1));
+
+        Assert.Null(await store.GetLatestSampleAsync());
+        Assert.Empty(await store.GetIncidentsAsync());
+    }
+
+    [Fact]
+    public async Task Evidence_insert_failure_does_not_close_or_partially_record_recovery()
+    {
+        var store = new MonitorStore(DbPath);
+        await store.InitializeAsync();
+        var failed = Probe(publicIp: false, packetLossPercent: 50, jitterMs: 60);
+        var failureDiagnosis = DiagnosisEngine.Diagnose(failed);
+        var incidentId = await store.RecordFailureCycleAsync(failed, failed, failureDiagnosis, null, 1);
+        await CreateFailingEvidenceTriggerAsync();
+        var recovered = Probe();
+
+        await Assert.ThrowsAsync<SqliteException>(() => store.RecordRecoveryCycleAsync(
+            recovered, DiagnosisEngine.Diagnose(recovered), incidentId, recovered.Timestamp));
+
+        Assert.NotNull(await store.GetOpenIncidentAsync());
+        Assert.Single(await store.GetRecentSamplesAsync(10));
+        Assert.Single(await store.GetIncidentEvidenceAsync(incidentId));
+    }
+
+    private async Task CreateFailingEvidenceTriggerAsync()
+    {
+        var connectionString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
+        await using var connection = new SqliteConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TRIGGER fail_incident_evidence
+            BEFORE INSERT ON incident_evidence
+            BEGIN
+                SELECT RAISE(ABORT, 'forced evidence failure');
+            END;
+            """;
+        await command.ExecuteNonQueryAsync();
+    }
+
     private static ProbeSnapshot Probe(bool gateway = true, bool publicIp = true,
         double? packetLossPercent = 0, double? jitterMs = 5) => new(
         DateTimeOffset.UtcNow, true, "Ethernet", "Ethernet", "192.168.0.10", "192.168.0.1",

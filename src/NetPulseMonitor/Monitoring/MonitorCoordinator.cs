@@ -45,59 +45,66 @@ public sealed class MonitorCoordinator
     public async Task<Diagnosis> HandleAsync(ProbeSnapshot probe, CancellationToken cancellationToken = default)
     {
         var diagnosis = DiagnosisEngine.Diagnose(probe);
-        await _store.AddSampleAsync(probe, diagnosis, cancellationToken);
 
         if (!diagnosis.IsOnline)
         {
+            var nextFailures = _consecutiveFailures + 1;
+            var firstFailure = _firstFailure ?? probe;
+            if (_openIncidentId is null && nextFailures < _settings.ConfirmationFailures)
+            {
+                await _store.AddSampleAsync(probe, diagnosis, cancellationToken);
+            }
+            else
+            {
+                var incidentProbe = firstFailure with
+                {
+                    Detail = probe.Detail ?? firstFailure.Detail,
+                    PublicLatencyMs = probe.PublicLatencyMs ?? firstFailure.PublicLatencyMs,
+                    PacketLossPercent = probe.PacketLossPercent ?? firstFailure.PacketLossPercent,
+                    JitterMs = probe.JitterMs ?? firstFailure.JitterMs
+                };
+                _openIncidentId = await _store.RecordFailureCycleAsync(probe, incidentProbe, diagnosis,
+                    _openIncidentId, nextFailures, cancellationToken);
+                _openIncidentReason = diagnosis.Reason;
+            }
+
             _consecutiveSuccesses = 0;
             _firstRecoveryAt = null;
-            _consecutiveFailures++;
-            _firstFailure ??= probe;
-
-            if (_openIncidentId is null && _consecutiveFailures >= _settings.ConfirmationFailures)
-            {
-                var incidentProbe = _firstFailure with
-                {
-                    Detail = probe.Detail ?? _firstFailure.Detail,
-                    PublicLatencyMs = probe.PublicLatencyMs ?? _firstFailure.PublicLatencyMs,
-                    PacketLossPercent = probe.PacketLossPercent ?? _firstFailure.PacketLossPercent,
-                    JitterMs = probe.JitterMs ?? _firstFailure.JitterMs
-                };
-                _openIncidentId = await _store.OpenIncidentAsync(incidentProbe, diagnosis, cancellationToken);
-                _openIncidentReason = diagnosis.Reason;
-                await _store.UpdateIncidentAsync(_openIncidentId.Value, probe, diagnosis, _consecutiveFailures, cancellationToken);
-            }
-            else if (_openIncidentId is not null)
-            {
-                _openIncidentReason = diagnosis.Reason;
-                await _store.UpdateIncidentAsync(_openIncidentId.Value, probe, diagnosis, _consecutiveFailures, cancellationToken);
-            }
-
-            if (_openIncidentId is not null)
-                await _store.AddIncidentEvidenceAsync(_openIncidentId.Value, probe, diagnosis, "failure", cancellationToken);
+            _consecutiveFailures = nextFailures;
+            _firstFailure = firstFailure;
         }
         else
         {
-            _consecutiveFailures = 0;
-            _firstFailure = null;
-
             if (_openIncidentId is not null)
             {
-                await _store.AddIncidentEvidenceAsync(_openIncidentId.Value, probe, diagnosis, "recovery", cancellationToken);
-                _consecutiveSuccesses++;
-                _firstRecoveryAt ??= probe.Timestamp;
+                var nextSuccesses = _consecutiveSuccesses + 1;
+                var firstRecoveryAt = _firstRecoveryAt ?? probe.Timestamp;
                 var requiredSuccesses = _openIncidentReason == FailureReason.ConnectionQuality
                     ? _settings.QualityRecoverySuccesses
                     : _settings.ConfirmationFailures;
-                if (_consecutiveSuccesses >= requiredSuccesses)
+                var shouldClose = nextSuccesses >= requiredSuccesses;
+                await _store.RecordRecoveryCycleAsync(probe, diagnosis, _openIncidentId.Value,
+                    shouldClose ? firstRecoveryAt : null, cancellationToken);
+                if (shouldClose)
                 {
-                    await _store.CloseIncidentAsync(_openIncidentId.Value, _firstRecoveryAt.Value, cancellationToken);
                     _openIncidentId = null;
                     _openIncidentReason = null;
                     _consecutiveSuccesses = 0;
                     _firstRecoveryAt = null;
                 }
+                else
+                {
+                    _consecutiveSuccesses = nextSuccesses;
+                    _firstRecoveryAt = firstRecoveryAt;
+                }
             }
+            else
+            {
+                await _store.AddSampleAsync(probe, diagnosis, cancellationToken);
+            }
+
+            _consecutiveFailures = 0;
+            _firstFailure = null;
         }
 
         return diagnosis;

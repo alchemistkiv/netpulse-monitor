@@ -116,10 +116,42 @@ public sealed class MonitorStore
         await EnsureColumnAsync(connection, "incidents", "evidence_count", "INTEGER NOT NULL DEFAULT 0", cancellationToken);
     }
 
+    public async Task<long> RecordFailureCycleAsync(ProbeSnapshot probe, ProbeSnapshot incidentStartProbe,
+        Diagnosis diagnosis, long? incidentId, int failedChecks, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
+        await InsertSampleAsync(connection, transaction, probe, diagnosis, cancellationToken);
+        var id = incidentId ?? await InsertIncidentAsync(connection, transaction, incidentStartProbe, diagnosis, cancellationToken);
+        await UpdateIncidentAsync(connection, transaction, id, probe, diagnosis, failedChecks, cancellationToken);
+        await InsertIncidentEvidenceAsync(connection, transaction, id, probe, diagnosis, "failure", cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return id;
+    }
+
+    public async Task RecordRecoveryCycleAsync(ProbeSnapshot probe, Diagnosis diagnosis, long incidentId,
+        DateTimeOffset? closeAt, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(cancellationToken);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
+        await InsertSampleAsync(connection, transaction, probe, diagnosis, cancellationToken);
+        await InsertIncidentEvidenceAsync(connection, transaction, incidentId, probe, diagnosis, "recovery", cancellationToken);
+        if (closeAt is not null)
+            await CloseIncidentAsync(connection, transaction, incidentId, closeAt.Value, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
     public async Task<long> AddSampleAsync(ProbeSnapshot probe, Diagnosis diagnosis, CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenAsync(cancellationToken);
+        return await InsertSampleAsync(connection, null, probe, diagnosis, cancellationToken);
+    }
+
+    private static async Task<long> InsertSampleAsync(SqliteConnection connection, SqliteTransaction? transaction,
+        ProbeSnapshot probe, Diagnosis diagnosis, CancellationToken cancellationToken)
+    {
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO samples(timestamp, is_online, reason, gateway_latency_ms, public_latency_ms,
                 packet_loss_percent, jitter_ms, dns_latency_ms, http_latency_ms, interface_name,
@@ -184,7 +216,14 @@ public sealed class MonitorStore
     public async Task<long> OpenIncidentAsync(ProbeSnapshot probe, Diagnosis diagnosis, CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenAsync(cancellationToken);
+        return await InsertIncidentAsync(connection, null, probe, diagnosis, cancellationToken);
+    }
+
+    private static async Task<long> InsertIncidentAsync(SqliteConnection connection, SqliteTransaction? transaction,
+        ProbeSnapshot probe, Diagnosis diagnosis, CancellationToken cancellationToken)
+    {
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO incidents(started_at, reason, title, explanation, confidence, failed_checks,
                 worst_public_latency_ms, worst_packet_loss_percent, worst_jitter_ms,
@@ -210,7 +249,14 @@ public sealed class MonitorStore
     public async Task UpdateIncidentAsync(long id, ProbeSnapshot probe, Diagnosis diagnosis, int failedChecks, CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenAsync(cancellationToken);
+        await UpdateIncidentAsync(connection, null, id, probe, diagnosis, failedChecks, cancellationToken);
+    }
+
+    private static async Task UpdateIncidentAsync(SqliteConnection connection, SqliteTransaction? transaction,
+        long id, ProbeSnapshot probe, Diagnosis diagnosis, int failedChecks, CancellationToken cancellationToken)
+    {
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             UPDATE incidents SET
                 reason=$reason, title=$title, explanation=$explanation, confidence=$confidence,
@@ -248,8 +294,16 @@ public sealed class MonitorStore
     {
         await using var connection = await OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await InsertIncidentEvidenceAsync(connection, (SqliteTransaction)transaction, incidentId, probe, diagnosis,
+            phase, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    private static async Task InsertIncidentEvidenceAsync(SqliteConnection connection, SqliteTransaction transaction,
+        long incidentId, ProbeSnapshot probe, Diagnosis diagnosis, string phase, CancellationToken cancellationToken)
+    {
         await using var command = connection.CreateCommand();
-        command.Transaction = (SqliteTransaction)transaction;
+        command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO incident_evidence(
                 incident_id, timestamp, phase, is_online, reason, title, explanation, confidence,
@@ -292,11 +346,10 @@ public sealed class MonitorStore
         await command.ExecuteNonQueryAsync(cancellationToken);
 
         await using var update = connection.CreateCommand();
-        update.Transaction = (SqliteTransaction)transaction;
+        update.Transaction = transaction;
         update.CommandText = "UPDATE incidents SET evidence_count=evidence_count+1 WHERE id=$id;";
         Add(update, "$id", incidentId);
         await update.ExecuteNonQueryAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyList<IncidentEvidence>> GetIncidentEvidenceAsync(long incidentId, int limit = 5000,
@@ -334,7 +387,14 @@ public sealed class MonitorStore
     public async Task CloseIncidentAsync(long id, DateTimeOffset endedAt, CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenAsync(cancellationToken);
+        await CloseIncidentAsync(connection, null, id, endedAt, cancellationToken);
+    }
+
+    private static async Task CloseIncidentAsync(SqliteConnection connection, SqliteTransaction? transaction,
+        long id, DateTimeOffset endedAt, CancellationToken cancellationToken)
+    {
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = "UPDATE incidents SET ended_at=$ended WHERE id=$id AND ended_at IS NULL;";
         Add(command, "$id", id);
         Add(command, "$ended", Format(endedAt));
