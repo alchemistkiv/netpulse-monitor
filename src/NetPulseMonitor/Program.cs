@@ -51,6 +51,20 @@ app.MapGet("/api/status", async (MonitorStore db, MonitorRuntimeState runtime, C
 app.MapGet("/api/incidents", async (int? limit, MonitorStore db, CancellationToken ct) =>
     Results.Ok(await db.GetIncidentsAsync(Math.Clamp(limit ?? 100, 1, 500), ct)));
 
+app.MapGet("/api/incidents/{id:long}/evidence", async (long id, MonitorStore db, CancellationToken ct) =>
+{
+    if (!await db.IncidentExistsAsync(id, ct)) return Results.NotFound();
+    return Results.Ok(await db.GetIncidentEvidenceAsync(id, 5000, ct));
+});
+
+app.MapGet("/api/incidents/{id:long}/evidence.csv", async (long id, MonitorStore db, CancellationToken ct) =>
+{
+    var csv = await db.ExportIncidentEvidenceCsvAsync(id, ct);
+    if (csv is null) return Results.NotFound();
+    var bytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(csv)).ToArray();
+    return Results.File(bytes, "text/csv; charset=utf-8", $"netpulse-incident-{id}-evidence.csv");
+});
+
 app.MapGet("/api/timeline", async (int? hours, MonitorStore db, CancellationToken ct) =>
 {
     var boundedHours = Math.Clamp(hours ?? 24, 1, 168);
@@ -78,8 +92,12 @@ app.MapGet("/api/settings", (MonitorSettings current) => Results.Ok(new
     current.HealthyIntervalSeconds,
     current.DegradedIntervalSeconds,
     current.ConfirmationFailures,
+    current.QualityRecoverySuccesses,
+    PacketLossIncidentThresholdPercent = DiagnosisEngine.PacketLossThresholdPercent,
+    JitterIncidentThresholdMs = DiagnosisEngine.JitterThresholdMs,
     HealthyRetentionDays = 90,
     IncidentsAreNeverDeleted = true,
+    IncidentEvidenceIsNeverDeleted = true,
     DashboardAddress = "http://127.0.0.1:5137"
 }));
 

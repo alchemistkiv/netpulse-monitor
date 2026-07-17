@@ -8,7 +8,8 @@ public enum FailureReason
     IspOrUpstream,
     Dns,
     WebAccess,
-    Unknown
+    Unknown,
+    ConnectionQuality
 }
 
 public sealed record ProbeSnapshot(
@@ -27,6 +28,8 @@ public sealed record ProbeSnapshot(
     bool HttpReachable,
     double? HttpLatencyMs,
     string? PublicIp,
+    double? PacketLossPercent = null,
+    double? JitterMs = null,
     string? Detail = null);
 
 public sealed record Diagnosis(
@@ -43,6 +46,8 @@ public sealed record ConnectionSample(
     FailureReason Reason,
     double? GatewayLatencyMs,
     double? PublicLatencyMs,
+    double? PacketLossPercent,
+    double? JitterMs,
     double? DnsLatencyMs,
     double? HttpLatencyMs,
     string? InterfaceName,
@@ -61,6 +66,9 @@ public sealed record Incident(
     string Confidence,
     int FailedChecks,
     double? WorstPublicLatencyMs,
+    double? WorstPacketLossPercent,
+    double? WorstJitterMs,
+    int EvidenceCount,
     string? InterfaceName,
     string? GatewayAddress,
     string? Detail)
@@ -70,7 +78,39 @@ public sealed record Incident(
         Math.Max(0, ((EndedAt ?? now) - StartedAt).TotalSeconds);
 }
 
-public sealed record MonitorSettings(int HealthyIntervalSeconds = 3, int DegradedIntervalSeconds = 1, int ConfirmationFailures = 1);
+public sealed record IncidentEvidence(
+    long Id,
+    long IncidentId,
+    DateTimeOffset Timestamp,
+    string Phase,
+    bool IsOnline,
+    FailureReason Reason,
+    string Title,
+    string Explanation,
+    string Confidence,
+    bool InterfaceUp,
+    string? InterfaceName,
+    string? InterfaceType,
+    string? LocalAddress,
+    string? GatewayAddress,
+    bool GatewayReachable,
+    double? GatewayLatencyMs,
+    bool PublicIpReachable,
+    double? PublicLatencyMs,
+    double? PacketLossPercent,
+    double? JitterMs,
+    bool DnsReachable,
+    double? DnsLatencyMs,
+    bool HttpReachable,
+    double? HttpLatencyMs,
+    string? PublicIp,
+    string? Detail);
+
+public sealed record MonitorSettings(
+    int HealthyIntervalSeconds = 3,
+    int DegradedIntervalSeconds = 1,
+    int ConfirmationFailures = 1,
+    int QualityRecoverySuccesses = 3);
 
 public sealed record DashboardSnapshot(
     DateTimeOffset ServerTime,

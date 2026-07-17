@@ -8,7 +8,7 @@
     <Description>Lightweight Windows internet outage monitor, uptime tracker, and network diagnostics dashboard.</Description>
     <RepositoryUrl>https://github.com/alchemistkiv/netpulse-monitor</RepositoryUrl>
     <PackageTags>internet-monitor;outage-monitor;uptime;network-diagnostics;windows</PackageTags>
-    <Version>1.0.1</Version>
+    <Version>1.1.0</Version>
     <TargetFramework>net9.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

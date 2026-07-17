@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-const state = { status: null, timeline: [], incidents: [], incidentFilter: 'All', stats: {}, loading: false };
+const state = { status: null, timeline: [], incidents: [], incidentFilter: 'All', incidentEvidence: {}, expandedIncidentId: null, stats: {}, loading: false };
 const reasonNames = {
   Healthy: 'Connected',
   LocalAdapter: 'PC or local adapter',
@@ -7,10 +7,12 @@ const reasonNames = {
   IspOrUpstream: 'ISP or upstream network',
   Dns: 'DNS resolution',
   WebAccess: 'Web access or captive portal',
-  Unknown: 'Unknown'
+  Unknown: 'Unknown',
+  ConnectionQuality: 'Packet loss or jitter'
 };
 const nf = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
 const dateFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+const evidenceDateFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 function age(iso) {
   if (!iso) return '—';
@@ -53,7 +55,7 @@ async function refresh(all = true) {
     const result = await Promise.all(jobs);
     state.status = result[0];
     if (all) [state.timeline, state.incidents, state.stats.h24, state.stats.h168, state.stats.h720] = result.slice(1);
-    render();
+    render(all);
   } catch (error) {
     showToast(`Dashboard data could not be loaded: ${error.message}`);
   } finally {
@@ -61,7 +63,14 @@ async function refresh(all = true) {
   }
 }
 
-function render() { renderStatus(); renderStats(); renderTimeline(); renderIncidents(); renderCauses(); }
+function render(all = true) {
+  renderStatus();
+  if (!all) return;
+  renderStats();
+  renderTimeline();
+  renderIncidents();
+  renderCauses();
+}
 
 function renderStatus() {
   const snapshot = state.status;
@@ -85,6 +94,16 @@ function renderStatus() {
   setCheck('checkGateway', current?.gatewayLatencyMs != null, current != null,
     current?.gatewayAddress ?? 'No default gateway', 'gatewayDetail', 'gatewayLatency', current?.gatewayLatencyMs);
   setCheck('checkInternet', current?.publicLatencyMs != null, current != null, null, null, 'publicLatency', current?.publicLatencyMs);
+  const loss = current?.packetLossPercent, jitter = current?.jitterMs;
+  const qualityKnown = loss != null || jitter != null;
+  const qualityOk = (loss ?? 0) < 25 && (jitter ?? 0) < 50;
+  const qualityDetail = qualityKnown
+    ? `Loss ${loss == null ? '—' : pct(loss)} · Jitter ${jitter == null ? '—' : latency(jitter)}`
+    : 'ICMP quality unavailable; DNS and web checks remain authoritative';
+  setCheck('checkQuality', qualityOk, current != null && qualityKnown, qualityDetail, 'qualityDetail');
+  $('qualityValue').textContent = qualityKnown
+    ? `${loss == null ? '—' : pct(loss)} · ${jitter == null ? '—' : latency(jitter)}`
+    : '—';
   setCheck('checkDns', current?.dnsLatencyMs != null, current != null, null, null, 'dnsLatency', current?.dnsLatencyMs);
   setCheck('checkHttp', current?.httpLatencyMs != null, current != null, null, null, 'httpLatency', current?.httpLatencyMs);
 }
@@ -129,11 +148,49 @@ function renderIncidents() {
     const stateBadge = incident.endedAt
       ? (isBrief ? '<span class="incident-state brief">BRIEF OUTAGE</span>Recovered' : 'Recovered')
       : '<span class="incident-state ongoing">ONGOING</span>';
-    const cssClass = incident.reason === 'IspOrUpstream' ? 'isp' : incident.reason === 'LocalAdapter' ? 'local' : '';
+    const cssClass = incident.reason === 'IspOrUpstream' ? 'isp' : incident.reason === 'LocalAdapter' ? 'local' : incident.reason === 'ConnectionQuality' ? 'quality' : '';
+    const quality = [];
+    if (incident.worstPacketLossPercent != null) quality.push(`${pct(incident.worstPacketLossPercent)} worst loss`);
+    if (incident.worstJitterMs != null) quality.push(`${latency(incident.worstJitterMs)} worst jitter`);
+    quality.push(`${incident.evidenceCount ?? 0} saved snapshot${incident.evidenceCount === 1 ? '' : 's'}`);
+    const expanded = state.expandedIncidentId === incident.id;
+    const evidence = renderIncidentEvidence(incident, state.incidentEvidence[incident.id]);
     return `<tr><td>${dateFmt.format(new Date(incident.startedAt))}<small>${stateBadge}</small></td>` +
       `<td>${duration(seconds)}</td><td><span class="reason-badge ${cssClass}">${escapeHtml(reasonNames[incident.reason] ?? incident.reason)}</span></td>` +
-      `<td>${escapeHtml(incident.title)}<small>${escapeHtml(incident.confidence)} confidence · ${incident.failedChecks} checks</small></td></tr>`;
+      `<td>${escapeHtml(incident.title)}<small>${escapeHtml(incident.confidence)} confidence · ${incident.failedChecks} checks</small>` +
+      `<small class="incident-quality">${escapeHtml(quality.join(' · '))}</small>` +
+      `<div class="incident-actions"><button class="incident-details-btn" data-incident-id="${incident.id}" aria-expanded="${expanded}">${expanded ? 'Hide diagnostics' : 'View diagnostics'}</button>` +
+      `<a href="/api/incidents/${incident.id}/evidence.csv">Evidence CSV</a></div></td></tr>` +
+      `<tr class="incident-detail-row" id="incident-detail-${incident.id}"${expanded ? '' : ' hidden'}><td colspan="4">${evidence}</td></tr>`;
   }).join('');
+}
+
+function renderIncidentEvidence(incident, entry) {
+  if (!entry) return '<div class="incident-evidence-empty">Open diagnostics to load every saved failure and recovery snapshot.</div>';
+  if (entry.loading) return '<div class="incident-evidence-empty">Loading complete incident evidence…</div>';
+  if (entry.error) return `<div class="incident-evidence-empty">Evidence could not be loaded: ${escapeHtml(entry.error)}</div>`;
+  if (!entry.rows.length) return '<div class="incident-evidence-empty">This incident predates complete evidence capture. Its original summary remains intact.</div>';
+  const truncated = (incident.evidenceCount ?? 0) > entry.rows.length
+    ? `<p class="evidence-limit">Showing ${entry.rows.length} snapshots here. Evidence CSV contains all ${incident.evidenceCount} records.</p>`
+    : '';
+  return `<div class="incident-evidence-head"><div><b>Complete failure-to-recovery record</b><small>${entry.rows.length} diagnostic snapshots loaded</small></div>` +
+    `<a href="/api/incidents/${incident.id}/evidence.csv">Download complete CSV</a></div>${truncated}` +
+    `<div class="evidence-snapshots">${entry.rows.map(row => {
+      const phase = row.phase === 'recovery' ? 'RECOVERY' : 'FAILURE';
+      const metrics = [
+        ['Adapter', `${row.interfaceUp ? '✓' : '×'} ${row.interfaceType ?? row.interfaceName ?? 'unavailable'}${row.localAddress ? ` · ${row.localAddress}` : ''}`],
+        ['Gateway', `${row.gatewayReachable ? '✓' : '×'} ${row.gatewayAddress ?? 'unavailable'}${row.gatewayLatencyMs == null ? '' : ` · ${latency(row.gatewayLatencyMs)}`}`],
+        ['Public route', `${row.publicIpReachable ? '✓' : '×'} ${row.publicIp ?? 'probe target'}${row.publicLatencyMs == null ? '' : ` · ${latency(row.publicLatencyMs)}`}`],
+        ['Quality', `Loss ${row.packetLossPercent == null ? '—' : pct(row.packetLossPercent)} · Jitter ${row.jitterMs == null ? '—' : latency(row.jitterMs)}`],
+        ['DNS', `${row.dnsReachable ? '✓' : '×'}${row.dnsLatencyMs == null ? '' : ` · ${latency(row.dnsLatencyMs)}`}`],
+        ['Web', `${row.httpReachable ? '✓' : '×'}${row.httpLatencyMs == null ? '' : ` · ${latency(row.httpLatencyMs)}`}`]
+      ];
+      return `<article class="evidence-snapshot"><header><span class="snapshot-phase ${row.phase}">${phase}</span>` +
+        `<time>${evidenceDateFmt.format(new Date(row.timestamp))}</time><b>${escapeHtml(reasonNames[row.reason] ?? row.reason)}</b></header>` +
+        `<div class="snapshot-grid">${metrics.map(([label, value]) => `<div><small>${label}</small><span>${escapeHtml(value)}</span></div>`).join('')}</div>` +
+        `<p>${escapeHtml(row.title)} · ${escapeHtml(row.confidence)} confidence</p>` +
+        `${row.detail ? `<code>${escapeHtml(row.detail)}</code>` : ''}</article>`;
+    }).join('')}</div>`;
 }
 
 function renderIncidentFilters() {
@@ -234,6 +291,28 @@ document.querySelectorAll('.incident-filter').forEach(button => {
     state.incidentFilter = button.dataset.reason;
     renderIncidents();
   });
+});
+$('incidentRows').addEventListener('click', async event => {
+  const button = event.target.closest('.incident-details-btn');
+  if (!button) return;
+  const incidentId = Number(button.dataset.incidentId);
+  if (state.expandedIncidentId === incidentId) {
+    state.expandedIncidentId = null;
+    renderIncidents();
+    return;
+  }
+  state.expandedIncidentId = incidentId;
+  if (!state.incidentEvidence[incidentId]) {
+    state.incidentEvidence[incidentId] = { loading: true, error: null, rows: [] };
+    renderIncidents();
+    try {
+      const rows = await get(`/api/incidents/${incidentId}/evidence`);
+      state.incidentEvidence[incidentId] = { loading: false, error: null, rows };
+    } catch (error) {
+      state.incidentEvidence[incidentId] = { loading: false, error: error.message, rows: [] };
+    }
+  }
+  renderIncidents();
 });
 window.addEventListener('resize', renderTimeline);
 refresh(true);
