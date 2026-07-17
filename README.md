@@ -4,7 +4,6 @@
 
 **A lightweight Windows internet outage monitor, connection uptime tracker, and network diagnostics dashboard.**
 
-[![CI](https://github.com/alchemistkiv/netpulse-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/alchemistkiv/netpulse-monitor/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/alchemistkiv/netpulse-monitor)](https://github.com/alchemistkiv/netpulse-monitor/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-35bff5)](#requirements)
