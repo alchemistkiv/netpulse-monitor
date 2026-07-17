@@ -106,7 +106,11 @@ public sealed record IncidentEvidence(
     string? PublicIp,
     string? Detail);
 
-public sealed record MonitorSettings(int HealthyIntervalSeconds = 3, int DegradedIntervalSeconds = 1, int ConfirmationFailures = 1);
+public sealed record MonitorSettings(
+    int HealthyIntervalSeconds = 3,
+    int DegradedIntervalSeconds = 1,
+    int ConfirmationFailures = 1,
+    int QualityRecoverySuccesses = 3);
 
 public sealed record DashboardSnapshot(
     DateTimeOffset ServerTime,

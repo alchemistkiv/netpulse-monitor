@@ -26,4 +26,28 @@ public static class NetworkQuality
             latencySamples.Count,
             received.Length);
     }
+
+    public static NetworkQualityResult CombineConfirmed(NetworkQualityResult primary, NetworkQualityResult secondary)
+    {
+        var sent = primary.Sent + secondary.Sent;
+        var received = primary.Received + secondary.Received;
+        double? weightedLatency = received == 0
+            ? null
+            : ((primary.AverageLatencyMs ?? 0) * primary.Received
+                + (secondary.AverageLatencyMs ?? 0) * secondary.Received) / received;
+
+        if (primary.Received == 0 || secondary.Received == 0)
+            return new(null, null, weightedLatency is null ? null : Math.Round(weightedLatency.Value, 1), sent, received);
+
+        var loss = (sent - received) * 100d / sent;
+        double? jitter = primary.JitterMs.HasValue && secondary.JitterMs.HasValue
+            ? Math.Min(primary.JitterMs.Value, secondary.JitterMs.Value)
+            : null;
+        return new(
+            Math.Round(loss, 1),
+            jitter is null ? null : Math.Round(jitter.Value, 1),
+            weightedLatency is null ? null : Math.Round(weightedLatency.Value, 1),
+            sent,
+            received);
+    }
 }

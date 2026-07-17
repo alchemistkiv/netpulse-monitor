@@ -34,4 +34,41 @@ public sealed class QualityMetricsTests
         Assert.Equal(0, result.PacketLossPercent);
         Assert.Equal(50, result.JitterMs);
     }
+
+    [Fact]
+    public void A_clean_secondary_target_prevents_isolated_target_loss_from_becoming_an_incident()
+    {
+        var primary = NetworkQuality.Calculate(new double?[] { 20, null, 25, 30 });
+        var secondary = NetworkQuality.Calculate(new double?[] { 22, 23, 24, 25 });
+
+        var result = NetworkQuality.CombineConfirmed(primary, secondary);
+
+        Assert.Equal(12.5, result.PacketLossPercent);
+        Assert.Equal(1, result.JitterMs);
+        Assert.Equal(8, result.Sent);
+    }
+
+    [Fact]
+    public void Loss_seen_across_both_targets_remains_actionable()
+    {
+        var primary = NetworkQuality.Calculate(new double?[] { 20, null, 25, 30 });
+        var secondary = NetworkQuality.Calculate(new double?[] { 22, 23, null, 25 });
+
+        var result = NetworkQuality.CombineConfirmed(primary, secondary);
+
+        Assert.Equal(25, result.PacketLossPercent);
+        Assert.Equal(6, result.Received);
+    }
+
+    [Fact]
+    public void Confirmation_is_unavailable_when_the_secondary_target_never_answers()
+    {
+        var primary = NetworkQuality.Calculate(new double?[] { 20, null, 25, 30 });
+        var secondary = NetworkQuality.Calculate(new double?[] { null, null, null, null });
+
+        var result = NetworkQuality.CombineConfirmed(primary, secondary);
+
+        Assert.Null(result.PacketLossPercent);
+        Assert.Null(result.JitterMs);
+    }
 }

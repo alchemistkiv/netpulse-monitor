@@ -7,6 +7,7 @@ All notable changes to NetPulse Monitor are documented here.
 ### Added
 
 - Four-sample staggered ICMP quality bursts with live packet-loss and jitter measurements
+- On-demand independent-target confirmation for suspicious quality bursts to suppress target-specific ICMP false positives
 - Gaming-sensitive connection-quality incidents at 25% packet loss or 50 ms jitter
 - Append-only, full diagnostic snapshots for every incident cycle from first failure through recovery
 - Expandable incident diagnostics and per-incident evidence CSV downloads
@@ -17,6 +18,7 @@ All notable changes to NetPulse Monitor are documented here.
 - Existing databases migrate in place without deleting outage history
 - Public-route latency now uses the average of successful quality-burst replies
 - Complete incident evidence is retained indefinitely, independently of 90-day healthy-sample pruning
+- Nearby quality fluctuations remain grouped until three clean cycles, while every individual snapshot stays recorded
 
 ## [1.0.1] - 2026-07-18
 

@@ -92,6 +92,7 @@ app.MapGet("/api/settings", (MonitorSettings current) => Results.Ok(new
     current.HealthyIntervalSeconds,
     current.DegradedIntervalSeconds,
     current.ConfirmationFailures,
+    current.QualityRecoverySuccesses,
     PacketLossIncidentThresholdPercent = DiagnosisEngine.PacketLossThresholdPercent,
     JitterIncidentThresholdMs = DiagnosisEngine.JitterThresholdMs,
     HealthyRetentionDays = 90,

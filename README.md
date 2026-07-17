@@ -95,7 +95,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Uninstall.ps1 -DeleteD
 
 Checks run concurrently with short timeouts. A successful DNS and HTTP result takes priority over a missing ping response because many routers and public endpoints intentionally block ICMP.
 
-The quality burst opens a dedicated incident when at least one of four replies is lost (25% packet loss) or measured jitter reaches 50 ms. If every public ICMP reply is blocked while DNS and web checks still succeed, quality is shown as unavailable instead of creating a false outage.
+The primary quality burst is checked against an independent secondary target whenever it reaches 25% packet loss or 50 ms jitter. A dedicated incident opens only when the combined confirmation remains above the threshold, which avoids treating target-specific ICMP rate limiting as a general connection problem. If a target blocks every public ICMP reply while DNS and web checks still succeed, quality is shown as unavailable instead of creating a false outage.
 
 ## How diagnosis works
 
@@ -140,6 +140,7 @@ Healthy high-frequency samples are retained for 90 days. Confirmed incidents and
 NetPulse is intended to coexist with gaming and streaming:
 
 - One gateway ping and four staggered, 32-byte public-route quality pings per monitoring cycle
+- A second four-ping target only when the primary burst reports suspicious loss or jitter
 - One small DNS query to the configured resolver
 - One tiny HTTP connectivity request, with a fallback only when needed
 - Three-second normal interval; one-second degraded interval

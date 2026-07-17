@@ -9,6 +9,7 @@ public sealed class MonitorCoordinator
     private int _consecutiveFailures;
     private int _consecutiveSuccesses;
     private long? _openIncidentId;
+    private FailureReason? _openIncidentReason;
     private ProbeSnapshot? _firstFailure;
     private DateTimeOffset? _firstRecoveryAt;
 
@@ -26,6 +27,7 @@ public sealed class MonitorCoordinator
         if (open is not null)
         {
             _openIncidentId = open.Id;
+            _openIncidentReason = open.Reason;
             _consecutiveFailures = Math.Max(open.FailedChecks, _settings.ConfirmationFailures);
             return;
         }
@@ -62,10 +64,12 @@ public sealed class MonitorCoordinator
                     JitterMs = probe.JitterMs ?? _firstFailure.JitterMs
                 };
                 _openIncidentId = await _store.OpenIncidentAsync(incidentProbe, diagnosis, cancellationToken);
+                _openIncidentReason = diagnosis.Reason;
                 await _store.UpdateIncidentAsync(_openIncidentId.Value, probe, diagnosis, _consecutiveFailures, cancellationToken);
             }
             else if (_openIncidentId is not null)
             {
+                _openIncidentReason = diagnosis.Reason;
                 await _store.UpdateIncidentAsync(_openIncidentId.Value, probe, diagnosis, _consecutiveFailures, cancellationToken);
             }
 
@@ -82,10 +86,14 @@ public sealed class MonitorCoordinator
                 await _store.AddIncidentEvidenceAsync(_openIncidentId.Value, probe, diagnosis, "recovery", cancellationToken);
                 _consecutiveSuccesses++;
                 _firstRecoveryAt ??= probe.Timestamp;
-                if (_consecutiveSuccesses >= _settings.ConfirmationFailures)
+                var requiredSuccesses = _openIncidentReason == FailureReason.ConnectionQuality
+                    ? _settings.QualityRecoverySuccesses
+                    : _settings.ConfirmationFailures;
+                if (_consecutiveSuccesses >= requiredSuccesses)
                 {
                     await _store.CloseIncidentAsync(_openIncidentId.Value, _firstRecoveryAt.Value, cancellationToken);
                     _openIncidentId = null;
+                    _openIncidentReason = null;
                     _consecutiveSuccesses = 0;
                     _firstRecoveryAt = null;
                 }

@@ -14,6 +14,7 @@ public interface INetworkProbe
 public sealed class NetworkProbe : INetworkProbe, IDisposable
 {
     private const string PublicPingTarget = "1.1.1.1";
+    private const string ConfirmationPingTarget = "8.8.8.8";
     private const string DnsTarget = "one.one.one.one";
     private const int QualityPacketCount = 4;
     private const int QualityPacketSpacingMs = 60;
@@ -57,6 +58,11 @@ public sealed class NetworkProbe : INetworkProbe, IDisposable
         var internet = await publicTask;
         var dns = await dnsTask;
         var http = await httpTask;
+        if (dns.Success && http.Success && NeedsQualityConfirmation(internet))
+        {
+            var confirmation = await MeasureQualityAsync(ConfirmationPingTarget, cancellationToken);
+            internet = CombineConfirmedQuality(internet, confirmation);
+        }
         var details = new[] { gateway.Detail, internet.Detail, dns.Detail, http.Detail }
             .Where(x => !string.IsNullOrWhiteSpace(x));
 
@@ -137,8 +143,28 @@ public sealed class NetworkProbe : INetworkProbe, IDisposable
             < QualityPacketCount => $"Public ICMP {target}: {quality.Sent - quality.Received}/{quality.Sent} probes lost",
             _ => null
         };
-        return new(quality.Received > 0, quality.AverageLatencyMs, quality.PacketLossPercent, quality.JitterMs, detail);
+        return new(quality.Received > 0, quality.AverageLatencyMs, quality.PacketLossPercent, quality.JitterMs,
+            quality.Sent, quality.Received, detail);
     }
+
+    private static bool NeedsQualityConfirmation(QualityCheckResult quality) =>
+        quality.PacketLossPercent is >= DiagnosisEngine.PacketLossThresholdPercent
+        || quality.JitterMs is >= DiagnosisEngine.JitterThresholdMs;
+
+    private static QualityCheckResult CombineConfirmedQuality(QualityCheckResult primary, QualityCheckResult secondary)
+    {
+        var combined = NetworkQuality.CombineConfirmed(
+            new(primary.PacketLossPercent, primary.JitterMs, primary.LatencyMs, primary.Sent, primary.Received),
+            new(secondary.PacketLossPercent, secondary.JitterMs, secondary.LatencyMs, secondary.Sent, secondary.Received));
+        var detail = $"Quality confirmation: {PublicPingTarget} {QualitySummary(primary)}; "
+            + $"{ConfirmationPingTarget} {QualitySummary(secondary)}";
+        return new(primary.Success || secondary.Success, combined.AverageLatencyMs, combined.PacketLossPercent,
+            combined.JitterMs, combined.Sent, combined.Received, detail);
+    }
+
+    private static string QualitySummary(QualityCheckResult quality) => quality.Received == 0
+        ? $"no replies ({quality.Sent} sent)"
+        : $"{quality.Sent - quality.Received}/{quality.Sent} lost, {quality.JitterMs?.ToString("0.#") ?? "—"} ms jitter";
 
     private static async Task<CheckResult> PingQualityPacketAsync(string target, int delayMs, CancellationToken cancellationToken)
     {
@@ -250,5 +276,6 @@ public sealed class NetworkProbe : INetworkProbe, IDisposable
 
     private sealed record AdapterInfo(string Name, string Type, string LocalAddress, string GatewayAddress, IPAddress? DnsServer, long Speed);
     private sealed record CheckResult(bool Success, double? LatencyMs, string? Detail);
-    private sealed record QualityCheckResult(bool Success, double? LatencyMs, double? PacketLossPercent, double? JitterMs, string? Detail);
+    private sealed record QualityCheckResult(bool Success, double? LatencyMs, double? PacketLossPercent, double? JitterMs,
+        int Sent, int Received, string? Detail);
 }

@@ -71,6 +71,26 @@ public sealed class MonitorCoordinatorTests : IAsyncLifetime
         Assert.Equal(start, open.StartedAt, TimeSpan.FromMilliseconds(1));
     }
 
+    [Fact]
+    public async Task Quality_flapping_is_grouped_until_three_clean_cycles_are_recorded()
+    {
+        var start = DateTimeOffset.UtcNow;
+        var degraded = Healthy(start) with { PacketLossPercent = 25 };
+        await _coordinator.HandleAsync(degraded);
+
+        await _coordinator.HandleAsync(Healthy(start.AddSeconds(1)));
+        Assert.NotNull(await _store.GetOpenIncidentAsync());
+        await _coordinator.HandleAsync(Healthy(start.AddSeconds(2)));
+        Assert.NotNull(await _store.GetOpenIncidentAsync());
+        await _coordinator.HandleAsync(Healthy(start.AddSeconds(3)));
+
+        Assert.Null(await _store.GetOpenIncidentAsync());
+        var incident = Assert.Single(await _store.GetIncidentsAsync());
+        Assert.Equal(FailureReason.ConnectionQuality, incident.Reason);
+        var evidence = await _store.GetIncidentEvidenceAsync(incident.Id);
+        Assert.Equal(new[] { "failure", "recovery", "recovery", "recovery" }, evidence.Select(item => item.Phase));
+    }
+
     private static ProbeSnapshot Failed(DateTimeOffset at) => Healthy(at) with
     {
         PublicIpReachable = false, DnsReachable = false, HttpReachable = false,
