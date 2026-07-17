@@ -46,6 +46,14 @@ public sealed class MonitorCoordinatorTests : IAsyncLifetime
 
         var closed = Assert.Single(await _store.GetIncidentsAsync());
         Assert.Equal(start.AddSeconds(4), closed.EndedAt!.Value, TimeSpan.FromMilliseconds(1));
+
+        var evidence = await _store.GetIncidentEvidenceAsync(closed.Id);
+        Assert.Equal(3, evidence.Count);
+        Assert.Equal(new[] { "failure", "failure", "recovery" }, evidence.Select(item => item.Phase));
+        Assert.False(evidence[0].IsOnline);
+        Assert.True(evidence[^1].IsOnline);
+        Assert.Equal("Ethernet", evidence[0].InterfaceName);
+        Assert.Equal("1.1.1.1", evidence[0].PublicIp);
     }
 
     [Fact]
@@ -70,5 +78,5 @@ public sealed class MonitorCoordinatorTests : IAsyncLifetime
     };
 
     private static ProbeSnapshot Healthy(DateTimeOffset at) => new(at, true, "Ethernet", "Ethernet", "192.168.1.2", "192.168.1.1",
-        true, 1, true, 12, true, 15, true, 30, "1.1.1.1");
+        true, 1, true, 12, true, 15, true, 30, "1.1.1.1", 0, 4, "complete probe snapshot");
 }

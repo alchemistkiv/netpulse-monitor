@@ -2,6 +2,9 @@ namespace NetPulseMonitor.Monitoring;
 
 public static class DiagnosisEngine
 {
+    public const double PacketLossThresholdPercent = 25;
+    public const double JitterThresholdMs = 50;
+
     public static Diagnosis Diagnose(ProbeSnapshot probe)
     {
         if (!probe.InterfaceUp)
@@ -11,6 +14,19 @@ public static class DiagnosisEngine
         if (string.IsNullOrWhiteSpace(probe.GatewayAddress))
             return new(FailureReason.LocalAdapter, false, "No default gateway",
                 "The computer did not receive a default gateway. DHCP, the network cable, Wi-Fi, or adapter configuration may be at fault.", "high");
+
+        if (probe.DnsReachable && probe.HttpReachable && IsQualityDegraded(probe))
+        {
+            var loss = probe.PacketLossPercent is >= PacketLossThresholdPercent
+                ? $"{probe.PacketLossPercent:0.#}% packet loss"
+                : null;
+            var jitter = probe.JitterMs is >= JitterThresholdMs
+                ? $"{probe.JitterMs:0.#} ms jitter"
+                : null;
+            var evidence = string.Join(" and ", new[] { loss, jitter }.Where(value => value is not null));
+            return new(FailureReason.ConnectionQuality, false, "Unstable connection quality detected",
+                $"The internet is reachable, but the ICMP quality burst measured {evidence}. This can interrupt games, voice chat, and other real-time traffic even when websites still load.", "high");
+        }
 
         // Some routers and public endpoints deliberately ignore ICMP. Successful DNS and HTTP
         // checks are stronger evidence than a failed ping, so they take precedence.
@@ -47,4 +63,8 @@ public static class DiagnosisEngine
         return new(FailureReason.Healthy, true, "Internet connected",
             "The local network, gateway, public IP route, DNS resolution, and web access are working.", "high");
     }
+
+    private static bool IsQualityDegraded(ProbeSnapshot probe) =>
+        probe.PacketLossPercent is >= PacketLossThresholdPercent
+        || probe.JitterMs is >= JitterThresholdMs;
 }

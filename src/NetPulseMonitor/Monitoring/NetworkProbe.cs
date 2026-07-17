@@ -15,6 +15,9 @@ public sealed class NetworkProbe : INetworkProbe, IDisposable
 {
     private const string PublicPingTarget = "1.1.1.1";
     private const string DnsTarget = "one.one.one.one";
+    private const int QualityPacketCount = 4;
+    private const int QualityPacketSpacingMs = 60;
+    private const int QualityPacketTimeoutMs = 700;
     private readonly HttpClient _httpClient;
 
     public NetworkProbe()
@@ -40,11 +43,12 @@ public sealed class NetworkProbe : INetworkProbe, IDisposable
         if (adapter is null)
         {
             return new(timestamp, false, null, null, null, null, false, null, false, null,
-                false, null, false, null, null, "No active network adapter with a default gateway was found.");
+                false, null, false, null, null, null, null,
+                "No active network adapter with a default gateway was found.");
         }
 
         var gatewayTask = PingAsync(adapter.GatewayAddress, cancellationToken);
-        var publicTask = PingAsync(PublicPingTarget, cancellationToken);
+        var publicTask = MeasureQualityAsync(PublicPingTarget, cancellationToken);
         var dnsTask = DnsAsync(adapter.DnsServer, cancellationToken);
         var httpTask = HttpAsync(cancellationToken);
         await Task.WhenAll(gatewayTask, publicTask, dnsTask, httpTask);
@@ -59,6 +63,7 @@ public sealed class NetworkProbe : INetworkProbe, IDisposable
         return new(timestamp, true, adapter.Name, adapter.Type, adapter.LocalAddress, adapter.GatewayAddress,
             gateway.Success, gateway.LatencyMs, internet.Success, internet.LatencyMs,
             dns.Success, dns.LatencyMs, http.Success, http.LatencyMs, PublicPingTarget,
+            internet.PacketLossPercent, internet.JitterMs,
             string.Join(" | ", details));
     }
 
@@ -103,12 +108,12 @@ public sealed class NetworkProbe : INetworkProbe, IDisposable
         }
     }
 
-    private static async Task<CheckResult> PingAsync(string target, CancellationToken cancellationToken)
+    private static async Task<CheckResult> PingAsync(string target, CancellationToken cancellationToken, int timeoutMs = 900)
     {
         try
         {
             using var ping = new Ping();
-            var reply = await ping.SendPingAsync(target, 900).WaitAsync(cancellationToken);
+            var reply = await ping.SendPingAsync(target, timeoutMs, new byte[32]).WaitAsync(cancellationToken);
             return reply.Status == IPStatus.Success
                 ? new(true, reply.RoundtripTime, null)
                 : new(false, null, $"Ping {target}: {reply.Status}");
@@ -117,6 +122,28 @@ public sealed class NetworkProbe : INetworkProbe, IDisposable
         {
             return new(false, null, $"Ping {target}: {ex.GetType().Name}");
         }
+    }
+
+    private static async Task<QualityCheckResult> MeasureQualityAsync(string target, CancellationToken cancellationToken)
+    {
+        var tasks = Enumerable.Range(0, QualityPacketCount)
+            .Select(index => PingQualityPacketAsync(target, index * QualityPacketSpacingMs, cancellationToken))
+            .ToArray();
+        var results = await Task.WhenAll(tasks);
+        var quality = NetworkQuality.Calculate(results.Select(result => result.LatencyMs).ToArray());
+        var detail = quality.Received switch
+        {
+            0 => $"Public ICMP {target}: no replies to {quality.Sent} tiny probes",
+            < QualityPacketCount => $"Public ICMP {target}: {quality.Sent - quality.Received}/{quality.Sent} probes lost",
+            _ => null
+        };
+        return new(quality.Received > 0, quality.AverageLatencyMs, quality.PacketLossPercent, quality.JitterMs, detail);
+    }
+
+    private static async Task<CheckResult> PingQualityPacketAsync(string target, int delayMs, CancellationToken cancellationToken)
+    {
+        if (delayMs > 0) await Task.Delay(delayMs, cancellationToken);
+        return await PingAsync(target, cancellationToken, QualityPacketTimeoutMs);
     }
 
     private static async Task<CheckResult> DnsAsync(IPAddress? dnsServer, CancellationToken cancellationToken)
@@ -223,4 +250,5 @@ public sealed class NetworkProbe : INetworkProbe, IDisposable
 
     private sealed record AdapterInfo(string Name, string Type, string LocalAddress, string GatewayAddress, IPAddress? DnsServer, long Speed);
     private sealed record CheckResult(bool Success, double? LatencyMs, string? Detail);
+    private sealed record QualityCheckResult(bool Success, double? LatencyMs, double? PacketLossPercent, double? JitterMs, string? Detail);
 }

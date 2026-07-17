@@ -57,7 +57,9 @@ public sealed class MonitorCoordinator
                 var incidentProbe = _firstFailure with
                 {
                     Detail = probe.Detail ?? _firstFailure.Detail,
-                    PublicLatencyMs = probe.PublicLatencyMs ?? _firstFailure.PublicLatencyMs
+                    PublicLatencyMs = probe.PublicLatencyMs ?? _firstFailure.PublicLatencyMs,
+                    PacketLossPercent = probe.PacketLossPercent ?? _firstFailure.PacketLossPercent,
+                    JitterMs = probe.JitterMs ?? _firstFailure.JitterMs
                 };
                 _openIncidentId = await _store.OpenIncidentAsync(incidentProbe, diagnosis, cancellationToken);
                 await _store.UpdateIncidentAsync(_openIncidentId.Value, probe, diagnosis, _consecutiveFailures, cancellationToken);
@@ -66,6 +68,9 @@ public sealed class MonitorCoordinator
             {
                 await _store.UpdateIncidentAsync(_openIncidentId.Value, probe, diagnosis, _consecutiveFailures, cancellationToken);
             }
+
+            if (_openIncidentId is not null)
+                await _store.AddIncidentEvidenceAsync(_openIncidentId.Value, probe, diagnosis, "failure", cancellationToken);
         }
         else
         {
@@ -74,6 +79,7 @@ public sealed class MonitorCoordinator
 
             if (_openIncidentId is not null)
             {
+                await _store.AddIncidentEvidenceAsync(_openIncidentId.Value, probe, diagnosis, "recovery", cancellationToken);
                 _consecutiveSuccesses++;
                 _firstRecoveryAt ??= probe.Timestamp;
                 if (_consecutiveSuccesses >= _settings.ConfirmationFailures)
@@ -98,6 +104,6 @@ public sealed class MonitorCoordinator
         var http = sample.Reason == FailureReason.Healthy;
         return new(sample.Timestamp, interfaceUp, sample.InterfaceName, null, sample.LocalAddress, sample.GatewayAddress,
             gateway, sample.GatewayLatencyMs, publicIp, sample.PublicLatencyMs, dns, sample.DnsLatencyMs,
-            http, sample.HttpLatencyMs, sample.PublicIp, sample.Detail);
+            http, sample.HttpLatencyMs, sample.PublicIp, sample.PacketLossPercent, sample.JitterMs, sample.Detail);
     }
 }

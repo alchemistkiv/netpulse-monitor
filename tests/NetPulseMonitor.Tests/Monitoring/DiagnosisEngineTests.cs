@@ -63,12 +63,43 @@ public class DiagnosisEngineTests
         Assert.Equal(FailureReason.WebAccess, result.Reason);
     }
 
+    [Fact]
+    public void Connection_quality_when_a_burst_has_partial_packet_loss()
+    {
+        var result = DiagnosisEngine.Diagnose(Snapshot(packetLossPercent: 25, jitterMs: 8));
+
+        Assert.False(result.IsOnline);
+        Assert.Equal(FailureReason.ConnectionQuality, result.Reason);
+        Assert.Contains("packet loss", result.Explanation, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Connection_quality_when_jitter_is_gaming_sensitive()
+    {
+        var result = DiagnosisEngine.Diagnose(Snapshot(packetLossPercent: 0, jitterMs: 50));
+
+        Assert.False(result.IsOnline);
+        Assert.Equal(FailureReason.ConnectionQuality, result.Reason);
+        Assert.Contains("jitter", result.Explanation, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Healthy_when_quality_variation_is_below_threshold()
+    {
+        var result = DiagnosisEngine.Diagnose(Snapshot(packetLossPercent: 0, jitterMs: 12));
+
+        Assert.True(result.IsOnline);
+        Assert.Equal(FailureReason.Healthy, result.Reason);
+    }
+
     private static ProbeSnapshot Snapshot(
         bool interfaceUp = true,
         bool gateway = true,
         bool publicIp = true,
         bool dns = true,
-        bool http = true) => new(
+        bool http = true,
+        double? packetLossPercent = 0,
+        double? jitterMs = 5) => new(
             DateTimeOffset.UtcNow,
             interfaceUp,
             "Ethernet",
@@ -83,5 +114,7 @@ public class DiagnosisEngineTests
             dns ? 12 : null,
             http,
             http ? 25 : null,
-            "203.0.113.10");
+            "203.0.113.10",
+            packetLossPercent,
+            jitterMs);
 }
